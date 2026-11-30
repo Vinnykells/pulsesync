@@ -55,6 +55,76 @@ sequenceDiagram
 
 ---
 
+## Database Schema
+
+PulseSync stores webhook sources, deduplicated events (both raw and normalized payloads), and per-attempt delivery logs in **Neon PostgreSQL** via Prisma ORM ([`prisma/schema.prisma`](./prisma/schema.prisma)).
+
+```mermaid
+erDiagram
+    WebhookSource ||--o{ WebhookEvent : "receives"
+    WebhookEvent ||--o{ DeliveryLog : "tracks"
+
+    WebhookSource {
+        string id PK "UUID"
+        string name
+        string slug UK
+        string secretKey
+        string slackWebhookUrl "nullable"
+        boolean isActive
+        datetime createdAt
+    }
+
+    WebhookEvent {
+        string id PK "UUID"
+        string sourceId FK
+        string idempotencyKey UK
+        string eventType
+        json rawPayload
+        json normalizedPayload
+        EventStatus status "PENDING | PROCESSED | FAILED | DUPLICATE"
+        int attempts
+        int duplicateCount
+        datetime lastDuplicateAt "nullable"
+        string errorMessage "nullable"
+        datetime processedAt "nullable"
+        datetime createdAt
+    }
+
+    DeliveryLog {
+        string id PK "UUID"
+        string eventId FK
+        string destination
+        int attemptNumber
+        int responseStatus
+        string responseBody "nullable"
+        datetime createdAt
+    }
+```
+
+- **Indexes:** `WebhookEvent` indexes `(sourceId, createdAt DESC)` and `(status, createdAt DESC)` for dashboard filtering; `DeliveryLog` indexes `(eventId, createdAt DESC)` for fast audit inspection.
+- **Cascading Deletes:** Deleting a `WebhookSource` cascades to its `WebhookEvent` and `DeliveryLog` records cleanly.
+
+---
+
+## Architecture Choices & Trade-offs
+
+- **PostgreSQL `@unique` Idempotency + `P2002` Race Guard (`src/services/ingestion.ts`):**
+  Instead of adding an external Redis cache for deduplication, `WebhookEvent.idempotencyKey` enforces uniqueness directly in PostgreSQL. A fast-path `findUnique` catches replays immediately, while handling Prisma unique-constraint error `P2002` prevents concurrent burst requests from double-dispatching to Slack. Replays increment `duplicateCount` on the canonical event and return `200 OK { status: "DUPLICATE_IGNORED" }`.
+- **Deterministic SHA-256 Fallback (`src/services/crypto.ts`):**
+  When callers omit `x-idempotency-key`, `computePayloadHash` derives a SHA-256 key from `${sourceSlug}:${rawBody}` (or key-sorted JSON), ensuring identical webhook retries are still deduplicated.
+- **Raw Body Capture & Constant-Time HMAC (`src/app.ts`, `src/services/crypto.ts`):**
+  `express.json({ verify })` retains the raw request `Buffer` before JSON parsing so optional `x-webhook-signature` headers are verified against the exact wire bytes using `crypto.timingSafeEqual` (supporting `sha256=<hex>` and raw `<hex>`).
+- **Zero Secret Leakage & Client-Side Web Crypto Simulator (`src/routes/sources.ts`, `public/app.js`):**
+  Read endpoints (`GET /api/sources`, `GET /api/events/:id`) strip `secretKey` and return `secretKeyMasked`; the full secret is returned only once upon `POST /api/sources` creation. The simulator signs test payloads directly in the browser via `window.crypto.subtle` rather than exposing an unauthenticated backend signing route.
+- **Validation Before Persistence + Dual Payload Storage (`src/schemas/leadSchema.ts`):**
+  Zod validates incoming JSON (`leadPayloadSchema`) before creating database rows so invalid payloads fail fast with structured HTTP `400` field errors. Valid events persist both `rawPayload` and `normalizedPayload` (lowercased email, `emailDomain`, formatted USD budget, and `leadTier` classification: `STARTER`, `GROWTH`, or `ENTERPRISE`).
+- **Bounded Retries with Immutable `DeliveryLog` (`src/services/dispatcher.ts`):**
+  For a lightweight single-service footprint without a separate queue worker, `dispatchToSlack` performs up to 3 attempts with exponential backoff (`RETRY_BASE_DELAY_MS * 2^(attempt-1)`, `400ms` base by default) and writes an immutable `DeliveryLog` row per attempt. Exhausted deliveries stay `FAILED` in PostgreSQL for manual replay via `POST /api/events/:id/retry`, and blank `SLACK_WEBHOOK_URL` values run in `SIMULATED` mode out of the box.
+- **Testable App Factory & Rate Limiting (`src/app.ts`, `src/middleware/rateLimiter.ts`):**
+  Separating `createApp()` from `src/index.ts` lets integration tests in `tests/pulsesync.test.ts` spin up ephemeral HTTP servers against Neon PostgreSQL. `express-rate-limit` protects ingestion (`120 req/min`) and dashboard APIs (`300 req/min`), while `helmet` configures CSP headers compatible with the static Tailwind CDN observability console.
+
+---
+
 ## Features & Engineering Highlights
 
 - **PostgreSQL-Enforced Idempotency (`@unique` + `P2002` guard):** Prevents duplicate side effects via `x-idempotency-key` or a deterministic key-order-independent SHA-256 hash of the payload, safely handling concurrent duplicate bursts at the database constraint level.
