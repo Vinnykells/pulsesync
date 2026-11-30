@@ -1,0 +1,60 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EventStatus {
+  PENDING
+  PROCESSED
+  FAILED
+  DUPLICATE
+}
+
+model WebhookSource {
+  id              String         @id @default(uuid())
+  name            String
+  slug            String         @unique
+  secretKey       String
+  slackWebhookUrl String?
+  isActive        Boolean        @default(true)
+  createdAt       DateTime       @default(now())
+  events          WebhookEvent[]
+}
+
+model WebhookEvent {
+  id                String        @id @default(uuid())
+  sourceId          String
+  source            WebhookSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  idempotencyKey    String        @unique
+  eventType         String        @default("lead.captured")
+  rawPayload        Json
+  normalizedPayload Json
+  status            EventStatus   @default(PENDING)
+  attempts          Int           @default(0)
+  duplicateCount    Int           @default(0)
+  lastDuplicateAt   DateTime?
+  errorMessage      String?
+  processedAt       DateTime?
+  createdAt         DateTime      @default(now())
+  deliveryLogs      DeliveryLog[]
+
+  @@index([sourceId, createdAt(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
+}
+
+model DeliveryLog {
+  id             String       @id @default(uuid())
+  eventId        String
+  event          WebhookEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  destination    String
+  attemptNumber  Int          @default(1)
+  responseStatus Int
+  responseBody   String?
+  createdAt      DateTime     @default(now())
+
+  @@index([eventId, createdAt(sort: Desc)])
+}

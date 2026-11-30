@@ -1,0 +1,48 @@
+{
+  "name": "pulsesync",
+  "version": "1.0.0",
+  "description": "PulseSync — API & Webhook Data Integration Engine with PostgreSQL deduplication, Zod validation, HMAC verification, Slack Block Kit dispatch with exponential backoff retries, and a live observability dashboard.",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:seed": "prisma db seed",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "keywords": [
+    "webhooks",
+    "express",
+    "typescript",
+    "prisma",
+    "postgresql",
+    "zod",
+    "hmac",
+    "idempotency",
+    "slack"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@prisma/client": "^6.19.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.22.3",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.10.0",
+    "prisma": "^6.19.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PulseSync — Webhook &amp; Data Integration Engine</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ["Inter", "system-ui", "sans-serif"],
+              mono: ["JetBrains Mono", "ui-monospace", "monospace"],
+            },
+          },
+        },
+      };
+    </script>
+    <style>
+      body {
+        background-color: #09090b;
+        color: #f4f4f5;
+      }
+      ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      ::-webkit-scrollbar-track {
+        background: #09090b;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #27272a;
+        border-radius: 4px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: #3f3f46;
+      }
+    </style>
+  </head>
+  <body class="min-h-screen bg-zinc-950 text-zinc-100 antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
+    <!-- Top Navbar -->
+    <header class="sticky top-0 z-30 border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur-md">
+      <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+        <div class="flex items-center gap-3">
+          <div class="flex h-9 w-9 items-center justify-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 text-indigo-400 shadow-sm shadow-indigo-500/10">
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-base font-semibold tracking-tight text-white">PulseSync</h1>
+              <span class="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
+                v1.0
+              </span>
+            </div>
+            <p class="text-xs text-zinc-400">API &amp; Webhook Data Integration Engine</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div
+            id="health-badge"
+            class="flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900/90 px-3 py-1 text-xs text-zinc-300"
+          >
+            <span id="health-dot" class="h-2 w-2 rounded-full bg-zinc-500"></span>
+            <span id="health-text">Connecting to Postgres...</span>
+          </div>
+
+          <button
+            id="auto-refresh-btn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-800"
+          >
+            <span id="auto-refresh-dot" class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+            Auto-poll: <span id="auto-refresh-label">ON</span>
+          </button>
+
+          <button
+            id="open-sources-btn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-indigo-500/50 hover:bg-zinc-800"
+          >
+            <svg class="h-3.5 w-3.5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            Sources
+          </button>
+
+          <button
+            id="refresh-now-btn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-white"
+          >
+            Refresh
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+      <!-- KPI Row -->
+      <section class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div class="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Total Ingested</span>
+            <span class="rounded bg-indigo-500/10 px-1.5 py-0.5 font-mono text-[11px] text-indigo-300">ALL</span>
+          </div>
+          <p id="kpi-total" class="mt-2 font-mono text-2xl font-semibold text-white">—</p>
+          <p id="kpi-attempts-sub" class="mt-1 text-xs text-zinc-500">Loading delivery stats...</p>
+        </div>
+
+        <div class="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Processed</span>
+            <span class="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[11px] text-emerald-400">200 OK</span>
+          </div>
+          <p id="kpi-processed" class="mt-2 font-mono text-2xl font-semibold text-emerald-400">—</p>
+          <p class="mt-1 text-xs text-zinc-500">Dispatched via Slack Block Kit</p>
+        </div>
+
+        <div class="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Duplicates Blocked</span>
+            <span class="rounded bg-amber-500/10 px-1.5 py-0.5 font-mono text-[11px] text-amber-400">IDEMPOTENT</span>
+          </div>
+          <p id="kpi-duplicates" class="mt-2 font-mono text-2xl font-semibold text-amber-400">—</p>
+          <p class="mt-1 text-xs text-zinc-500">Zero double-dispatches</p>
+        </div>
+
+        <div class="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Failed</span>
+            <span class="rounded bg-rose-500/10 px-1.5 py-0.5 font-mono text-[11px] text-rose-400">RETRYABLE</span>
+          </div>
+          <p id="kpi-failed" class="mt-2 font-mono text-2xl font-semibold text-rose-400">—</p>
+          <p class="mt-1 text-xs text-zinc-500">Exhausted 3x backoff attempts</p>
+        </div>
+      </section>
+
+      <!-- Main Grid: Simulator + Live Event Table -->
+      <div class="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        <!-- Left Column: Interactive Webhook Simulator -->
+        <section class="xl:col-span-5">
+          <div class="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-5 shadow-sm">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h2 class="text-sm font-semibold text-white">Send Test Webhook</h2>
+                <p class="mt-0.5 text-xs text-zinc-400">
+                  Simulate incoming payloads against live validation, HMAC, &amp; deduplication.
+                </p>
+              </div>
+              <button
+                id="quick-simulate-btn"
+                type="button"
+                class="shrink-0 rounded-lg border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-1 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/25"
+              >
+                Simulate Incoming Lead
+              </button>
+            </div>
+
+            <!-- Scenario Presets -->
+            <div class="mt-4">
+              <label class="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                Test Scenario
+              </label>
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-scenario="valid"
+                  class="scenario-btn rounded-lg border border-indigo-500/50 bg-indigo-500/15 px-3 py-2 text-left text-xs font-medium text-indigo-200 transition"
+                >
+                  <div class="font-semibold">Valid Lead</div>
+                  <div class="text-[11px] text-zinc-400">201 • Normalize &amp; Slack</div>
+                </button>
+                <button
+                  type="button"
+                  data-scenario="invalid"
+                  class="scenario-btn rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-left text-xs font-medium text-zinc-300 transition hover:border-zinc-700"
+                >
+                  <div class="font-semibold">Invalid Zod Payload</div>
+                  <div class="text-[11px] text-zinc-500">400 • Field errors</div>
+                </button>
+                <button
+                  type="button"
+                  data-scenario="duplicate"
+                  class="scenario-btn rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-left text-xs font-medium text-zinc-300 transition hover:border-zinc-700"
+                >
+                  <div class="font-semibold">Duplicate Key</div>
+                  <div class="text-[11px] text-zinc-500">200 • DUPLICATE_IGNORED</div>
+                </button>
+                <button
+                  type="button"
+                  data-scenario="failure"
+                  class="scenario-btn rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-left text-xs font-medium text-zinc-300 transition hover:border-zinc-700"
+                >
+                  <div class="font-semibold">Slack Outage (Retry)</div>
+                  <div class="text-[11px] text-zinc-500">202 • 3x Backoff → Failed</div>
+                </button>
+              </div>
+            </div>
+
+            <!-- Source & Headers -->
+            <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label for="sim-source" class="mb-1 block text-xs font-medium text-zinc-300">
+                  Target Source
+                </label>
+                <select
+                  id="sim-source"
+                  class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-indigo-500 focus:outline-none"
+                ></select>
+              </div>
+              <div>
+                <label for="sim-idempotency-key" class="mb-1 block text-xs font-medium text-zinc-300">
+                  x-idempotency-key
+                </label>
+                <div class="flex gap-1.5">
+                  <input
+                    id="sim-idempotency-key"
+                    type="text"
+                    placeholder="Auto SHA-256 if empty"
+                    class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <button
+                    id="regen-key-btn"
+                    type="button"
+                    title="Generate fresh idempotency key"
+                    class="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                  >
+                    ↻
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- HMAC Options -->
+            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label for="sim-hmac-mode" class="mb-1 block text-xs font-medium text-zinc-300">
+                  x-webhook-signature
+                </label>
+                <select
+                  id="sim-hmac-mode"
+                  class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="none">Unsigned (Optional)</option>
+                  <option value="valid">Sign Valid HMAC (SHA-256)</option>
+                  <option value="invalid">Tampered HMAC (Expect 401)</option>
+                </select>
+              </div>
+              <div>
+                <label for="sim-secret" class="mb-1 block text-xs font-medium text-zinc-300">
+                  Signing Secret (Dev Test)
+                </label>
+                <input
+                  id="sim-secret"
+                  type="text"
+                  value="whsec_kellshub_dev_secret_2026"
+                  class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-2 font-mono text-xs text-zinc-300 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <!-- JSON Payload -->
+            <div class="mt-3">
+              <div class="mb-1 flex items-center justify-between">
+                <label for="sim-payload" class="text-xs font-medium text-zinc-300">
+                  JSON Payload
+                </label>
+                <span id="sim-endpoint-preview" class="font-mono text-[11px] text-zinc-500">
+                  POST /api/webhooks/ingest/kellshub-leads
+                </span>
+              </div>
+              <textarea
+                id="sim-payload"
+                rows="9"
+                spellcheck="false"
+                class="w-full rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-100 focus:border-indigo-500 focus:outline-none"
+              ></textarea>
+            </div>
+
+            <button
+              id="send-webhook-btn"
+              type="button"
+              class="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <span>Dispatch Webhook Request</span>
+            </button>
+
+            <!-- Response Inspector -->
+            <div id="sim-response-box" class="mt-4 hidden rounded-lg border border-zinc-800 bg-zinc-950 p-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-[11px] font-medium uppercase tracking-wider text-zinc-400">Response</span>
+                  <span id="sim-response-status" class="rounded px-2 py-0.5 font-mono text-[11px] font-semibold"></span>
+                </div>
+                <span id="sim-response-time" class="font-mono text-[11px] text-zinc-500"></span>
+              </div>
+              <pre
+                id="sim-response-body"
+                class="mt-2 max-h-48 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300"
+              ></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Column: Live Ingestion Event Log -->
+        <section class="xl:col-span-7">
+          <div class="rounded-xl border border-zinc-800/90 bg-zinc-900/60 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 px-5 py-4">
+              <div>
+                <h2 class="text-sm font-semibold text-white">Live Webhook Ingestion Logs</h2>
+                <p class="mt-0.5 text-xs text-zinc-400">
+                  Click any event to inspect raw vs. normalized payloads, Slack Block Kit cards, and retry logs.
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input
+                  id="filter-search"
+                  type="text"
+                  placeholder="Search key or source..."
+                  class="w-40 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-indigo-500 focus:outline-none sm:w-48"
+                />
+                <select
+                  id="filter-status"
+                  class="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="PROCESSED">PROCESSED</option>
+                  <option value="FAILED">FAILED</option>
+                  <option value="DUPLICATE">DUPLICATE</option>
+                  <option value="PENDING">PENDING</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead>
+                  <tr class="border-b border-zinc-800/80 bg-zinc-950/50 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                    <th class="px-4 py-3">Status</th>
+                    <th class="px-4 py-3">Lead &amp; Source</th>
+                    <th class="px-4 py-3">Idempotency Key</th>
+                    <th class="px-4 py-3">Attempts</th>
+                    <th class="px-4 py-3">Time</th>
+                    <th class="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="events-tbody" class="divide-y divide-zinc-800/60">
+                  <tr>
+                    <td colspan="6" class="px-4 py-10 text-center text-zinc-500">
+                      Loading webhook events from Neon PostgreSQL...
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Event Inspection Modal -->
+    <div
+      id="event-modal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+    >
+      <div class="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-zinc-800 px-6 py-4">
+          <div>
+            <div class="flex items-center gap-2.5">
+              <h3 class="text-sm font-semibold text-white">Webhook Event Inspector</h3>
+              <span id="modal-status-badge" class="rounded px-2 py-0.5 font-mono text-[11px] font-semibold"></span>
+            </div>
+            <p id="modal-event-subtitle" class="mt-0.5 font-mono text-xs text-zinc-400"></p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              id="modal-retry-btn"
+              type="button"
+              class="hidden rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+            >
+              Retry Delivery
+            </button>
+            <button
+              id="close-event-modal"
+              type="button"
+              class="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+
+        <div class="flex-1 space-y-5 overflow-y-auto p-6">
+          <div id="modal-error-banner" class="hidden rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300"></div>
+
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div class="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
+              <div class="mb-2 flex items-center justify-between">
+                <h4 class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Normalized Payload</h4>
+                <span class="font-mono text-[10px] text-emerald-400">TRANSFORMED</span>
+              </div>
+              <pre id="modal-normalized-json" class="max-h-64 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300"></pre>
+            </div>
+            <div class="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
+              <div class="mb-2 flex items-center justify-between">
+                <h4 class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Raw Webhook Payload</h4>
+                <span class="font-mono text-[10px] text-zinc-500">INGESTED</span>
+              </div>
+              <pre id="modal-raw-json" class="max-h-64 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300"></pre>
+            </div>
+          </div>
+
+          <div class="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
+            <h4 class="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-300">
+              Downstream Delivery Logs (Slack Block Kit)
+            </h4>
+            <div id="modal-delivery-logs" class="space-y-2"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sources Management Modal -->
+    <div
+      id="sources-modal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+    >
+      <div class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-zinc-800 px-6 py-4">
+          <div>
+            <h3 class="text-sm font-semibold text-white">Webhook Sources</h3>
+            <p class="mt-0.5 text-xs text-zinc-400">Manage ingestion endpoints, HMAC secrets, and Slack targets.</p>
+          </div>
+          <button
+            id="close-sources-modal"
+            type="button"
+            class="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+          >
+            Close
+          </button>
+        </div>
+
+        <div class="flex-1 space-y-6 overflow-y-auto p-6">
+          <form id="create-source-form" class="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Create New Source</h4>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label class="mb-1 block text-xs text-zinc-400">Source Name</label>
+                <input
+                  id="new-source-name"
+                  type="text"
+                  required
+                  placeholder="e.g. Stripe Billing Events"
+                  class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label class="mb-1 block text-xs text-zinc-400">Slug (optional)</label>
+                <input
+                  id="new-source-slug"
+                  type="text"
+                  placeholder="stripe-billing"
+                  class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+            </div>
+            <div>
+              <label class="mb-1 block text-xs text-zinc-400">Slack Webhook URL (optional — simulated if blank)</label>
+              <input
+                id="new-source-slack"
+                type="url"
+                placeholder="https://hooks.slack.com/services/..."
+                class="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              class="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+            >
+              Create Webhook Source
+            </button>
+            <div id="new-source-secret-banner" class="hidden rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200"></div>
+          </form>
+
+          <div>
+            <h4 class="mb-2.5 text-xs font-semibold uppercase tracking-wider text-zinc-300">Configured Sources</h4>
+            <div id="sources-list" class="space-y-2.5"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
