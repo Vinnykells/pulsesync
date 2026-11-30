@@ -152,7 +152,7 @@
       .join("");
   };
 
-  const applyScenario = (scenario) => {
+  const selectScenarioButton = (scenario) => {
     state.scenario = scenario;
     document.querySelectorAll(".scenario-btn").forEach((btn) => {
       const isSelected = btn.dataset.scenario === scenario;
@@ -160,6 +160,15 @@
         ? "scenario-btn rounded-lg border border-indigo-500/50 bg-indigo-500/15 px-3 py-2 text-left text-xs font-medium text-indigo-200 transition"
         : "scenario-btn rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-left text-xs font-medium text-zinc-300 transition hover:border-zinc-700";
     });
+  };
+
+  const getMostRecentProcessedKey = () => {
+    const recentProcessed = state.events.find((e) => e.status === "PROCESSED");
+    return recentProcessed?.idempotencyKey || "seed-kells-dup-004";
+  };
+
+  const applyScenario = (scenario, options = {}) => {
+    selectScenarioButton(scenario);
 
     if (scenario === "valid") {
       els.simIdempotencyKey.value = randomKey("lead");
@@ -177,7 +186,17 @@
         2
       );
     } else if (scenario === "duplicate") {
-      els.simIdempotencyKey.value = state.lastIdempotencyKey || "seed-kells-lead-001";
+      if (!options.preserveKey) {
+        const recentProcessed = state.events.find((e) => e.status === "PROCESSED");
+        if (
+          recentProcessed?.source?.slug &&
+          Array.from(els.simSource.options).some((opt) => opt.value === recentProcessed.source.slug)
+        ) {
+          els.simSource.value = recentProcessed.source.slug;
+          updateEndpointPreview();
+        }
+        els.simIdempotencyKey.value = getMostRecentProcessedKey();
+      }
       els.simPayload.value = JSON.stringify(sampleValidLead(), null, 2);
     } else if (scenario === "failure") {
       els.simIdempotencyKey.value = randomKey("fail");
@@ -332,6 +351,7 @@
                 type="button"
                 class="use-key-btn mt-1 text-[10px] text-indigo-400 opacity-80 hover:underline group-hover:opacity-100"
                 data-key="${escapeHtml(event.idempotencyKey)}"
+                data-source-slug="${escapeHtml(event.source?.slug || "")}"
               >
                 Use in duplicate test
               </button>
@@ -599,7 +619,6 @@
   els.sendWebhookBtn.addEventListener("click", () => void sendSimulatedWebhook());
 
   els.quickSimulateBtn.addEventListener("click", () => {
-    applyScenario("valid");
     void sendSimulatedWebhook();
   });
 
@@ -625,10 +644,18 @@
     const useKeyBtn = e.target.closest(".use-key-btn");
     if (useKeyBtn) {
       e.stopPropagation();
-      const key = useKeyBtn.dataset.key;
+      const key = useKeyBtn.dataset.key || "";
+      const sourceSlug = useKeyBtn.dataset.sourceSlug || "";
       state.lastIdempotencyKey = key;
-      applyScenario("duplicate");
+      if (
+        sourceSlug &&
+        Array.from(els.simSource.options).some((opt) => opt.value === sourceSlug)
+      ) {
+        els.simSource.value = sourceSlug;
+        updateEndpointPreview();
+      }
       els.simIdempotencyKey.value = key;
+      applyScenario("duplicate", { preserveKey: true });
       return;
     }
 
